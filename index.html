@@ -74,6 +74,11 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--ac2);border-colo
 .prow{padding:12px 0;border-top:1px dashed var(--bd)}
 .prow .l input{flex:1}
 .tabs button{font-size:11px}
+.who{flex-wrap:wrap}.who button{min-width:76px}
+.ck{border:0;background:transparent;font-size:22px;cursor:pointer;padding:0 2px;line-height:1}
+.nt{white-space:pre-wrap;word-break:break-word}
+.done .nt{text-decoration:line-through;opacity:.55}
+.sec{margin:8px 4px 8px;font-size:14px}
 </style>
 </head>
 <body>
@@ -93,7 +98,7 @@ var LEG={p0:1/3,p1:1/3,p2:1/3};
 var COLS=["#c9895a","#6f93c4","#a77aa8","#7fae8d","#c7b05a","#c26f6f","#6fb0b8","#b08a6a"];
 var CATS=[["alim","🛒","Alimentação","#c9895a"],["aluguel","🏠","Aluguel","#6f93c4"],["contas","💡","Contas","#c7b05a"],["transp","🚌","Transporte","#6fb0b8"],["saude","💊","Saúde","#c26f6f"],["lazer","🎉","Lazer","#a77aa8"],["assin","📺","Assinaturas","#7fae8d"],["casa","🧰","Casa","#b08a6a"],["outros","📦","Outros","#9a9a8a"]];
 var STORES=["Lidl","Aldi","Tesco","Dunnes","SuperValu"];
-var cfg=JSON.parse(JSON.stringify(DEF)),items=[],hist=[],tab="nova",db=null,ready=false,local=false,msg="",mon=null,all=false,who="",cat="alim",fc="",q="",toastT;
+var cfg=JSON.parse(JSON.stringify(DEF)),items=[],hist=[],notas=[],nautor="",nf="pend",ncd=false,tab="nova",db=null,ready=false,local=false,msg="",mon=null,all=false,who="",cat="alim",fc="",q="",toastT;
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fmt(c){return cfg.cur+" "+(c/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -129,7 +134,7 @@ function oweTxt(pid,v,div){var pk=gkey(pid),g={},parts=[];
   for(var id in div){var k=gkey(id);g[k]=(g[k]||0)+div[id]}
   for(var k2 in g){if(k2===pk)continue;parts.push(esc(gname(k2))+' '+dev(k2)+' <b>'+fmt(Math.round(v*g[k2]))+'</b> a '+esc(gname(pk))+' <span class="mut">('+pctf(g[k2]*100)+'%)</span>')}
   return parts.length?parts.join("<br>"):"Sem divisão com outras pessoas."}
-function used(id){return items.concat(hist).some(function(x){return x.tipo==="acerto"?(norm(x.de)===id||norm(x.para)===id):(payer(x)===id||(x.div||LEG)[id]!=null)})}
+function used(id){return items.concat(hist,notas).some(function(x){if(x.tipo==="nota")return x.autor===id;return x.tipo==="acerto"?(norm(x.de)===id||norm(x.para)===id):(payer(x)===id||(x.div||LEG)[id]!=null)})}
 function loadCfg(c){var b=JSON.parse(JSON.stringify(DEF));
   if(c.pessoas&&c.pessoas.length)b.pessoas=c.pessoas.map(function(p){return{id:p.id,nome:p.nome||"?",pct:+p.pct||0,grupo:p.grupo||"",ativo:p.ativo!==false}});
   else if(c.names)b.pessoas.forEach(function(p,i){if(c.names[i])p.nome=c.names[i]});
@@ -140,16 +145,16 @@ function save(data,ok){
   items.unshift(Object.assign({id:"l"+Date.now()},data));if(ok)toast(ok);render();return Promise.resolve();
 }
 function remove(id){
-  var x=items.filter(function(i){return i.id===id})[0];if(!x||!confirm("Apagar? Ele fica guardado no Histórico."))return;
+  var x=items.filter(function(i){return i.id===id})[0];if(!x||!confirm("Apagar? Fica guardado na Lixeira."))return;
   var rec=Object.assign({},x);delete rec.id;rec.apagadoEm=Date.now();
-  if(db){db.collection("historico").add(rec).then(function(){return db.collection("lancamentos").doc(id).delete()}).then(function(){toast("Apagado (guardado no Histórico)")}).catch(function(){msg="Sem permissão para apagar.";render()})}
+  if(db){db.collection("historico").add(rec).then(function(){return db.collection("lancamentos").doc(id).delete()}).then(function(){toast("Apagado (guardado na Lixeira)")}).catch(function(){msg="Sem permissão para apagar.";render()})}
   else{items=items.filter(function(i){return i.id!==id});rec.id="h"+Date.now();hist.unshift(rec);render()}
 }
 function restore(id){
   var x=hist.filter(function(i){return i.id===id})[0];if(!x)return;
   var rec=Object.assign({},x);delete rec.id;delete rec.apagadoEm;
-  if(db){db.collection("lancamentos").add(rec).then(function(){return db.collection("historico").doc(id).delete()}).then(function(){toast("Restaurado ♻️")}).catch(function(){msg="Sem permissão para restaurar.";render()})}
-  else{hist=hist.filter(function(i){return i.id!==id});rec.id="l"+Date.now();items.unshift(rec);toast("Restaurado ♻️");render()}
+  if(db){db.collection(x.tipo==="nota"?"notas":"lancamentos").add(rec).then(function(){return db.collection("historico").doc(id).delete()}).then(function(){toast("Restaurado ♻️")}).catch(function(){msg="Sem permissão para restaurar.";render()})}
+  else{hist=hist.filter(function(i){return i.id!==id});rec.id="l"+Date.now();(x.tipo==="nota"?notas:items).unshift(rec);toast("Restaurado ♻️");render()}
 }
 function saveCfg(){if(db){db.doc("config/main").set(cfg).catch(function(){msg="Sem permissão para salvar a configuração.";render()})}}
 
@@ -235,6 +240,7 @@ function viewHist(){
   var h='<div class="mut" style="margin:0 4px 10px">Tudo que for apagado fica guardado aqui. Dá para restaurar.</div>';
   if(!l.length)return h+'<div class="card empty">Nada foi apagado ainda.</div>';
   return h+l.map(function(x){
+    if(x.tipo==="nota"){var au=P(x.autor);return '<div class="card"><div class="top"><div style="min-width:0"><div class="hd nt">📝 '+esc(x.texto)+'</div><div class="mut">Anotação'+(au?" · "+esc(au.nome):"")+(x.data?" · "+br(x.data):"")+'</div></div></div><div class="top" style="margin-top:10px"><span class="mut">🗑️ apagado em '+esc(dt(x.apagadoEm||0))+'</span><button class="sm go" data-rs="'+esc(x.id)+'">Restaurar</button></div></div>'}
     var t=isC(x)?esc(x.local||"Compra")+' · '+esc(gname(gkey(payer(x)))):'💸 Acerto '+esc(gname(gkey(norm(x.de))))+' → '+esc(gname(gkey(norm(x.para))));
     var c=isC(x)?catOf(x.cat):null;
     return '<div class="card"><div class="top"><div><div class="hd">'+t+'</div><div class="mut">'+br(x.data)+(c?' · '+c[1]+' '+c[2]:'')+'</div></div><div class="amt">'+fmt(x.valor)+'</div></div>'+(x.itens?'<div style="margin-top:6px">'+esc(x.itens)+'</div>':'')+
@@ -261,17 +267,58 @@ function removeP(id){
   msg="";saveCfg();render();
 }
 
+function addDays(n){var d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+function dlabel(d){return new Date(d+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"2-digit"})}
+function saveNota(d){
+  if(db){db.collection("notas").add(d).then(function(){toast("Anotação salva ✅")}).catch(function(e){msg="Não foi possível salvar: "+(e&&e.message||e);render()});return}
+  notas.unshift(Object.assign({id:"n"+Date.now()},d));toast("Anotação salva ✅");render();
+}
+function toggleNota(id){
+  var n=notas.filter(function(i){return i.id===id})[0];if(!n)return;
+  if(db){db.collection("notas").doc(id).update({feito:!n.feito}).catch(function(){msg="Sem permissão.";render()})}else{n.feito=!n.feito;render()}
+}
+function removeNota(id){
+  var n=notas.filter(function(i){return i.id===id})[0];if(!n||!confirm("Apagar esta anotação? Fica guardada na Lixeira."))return;
+  var rec=Object.assign({},n);delete rec.id;rec.apagadoEm=Date.now();
+  if(db){db.collection("historico").add(rec).then(function(){return db.collection("notas").doc(id).delete()}).then(function(){toast("Apagada (guardada na Lixeira)")}).catch(function(){msg="Sem permissão para apagar.";render()})}
+  else{notas=notas.filter(function(i){return i.id!==id});rec.id="h"+Date.now();hist.unshift(rec);render()}
+}
+function viewAgenda(){
+  var act=cfg.pessoas.filter(function(p){return p.ativo!==false});
+  if(!P(nautor)||P(nautor).ativo===false)nautor=act[0]?act[0].id:"";
+  var ab=act.map(function(p){return '<button data-na="'+esc(p.id)+'" class="'+(nautor===p.id?"on":"")+'">'+av(p.id)+'<small>'+esc(p.nome)+'</small></button>'}).join("");
+  var h='<div class="card"><label style="margin-top:0">Quem está anotando</label><div class="who">'+ab+'</div>'+
+   '<label>Anotação</label><textarea id="n_t" rows="3" placeholder="Ex.: pagar o aluguel, comprar detergente…"></textarea>'+
+   '<div class="chips" style="margin-top:10px"><button class="chip'+(!ncd?" on":"")+'" data-nd="0">📝 Sem data</button><button class="chip'+(ncd?" on":"")+'" data-nd="1">📅 Com data</button></div>'+
+   '<div id="n_dw" style="display:'+(ncd?"block":"none")+'"><label>Data</label><input id="n_d" type="date" value="'+today()+'"></div>'+
+   '<button class="btn" id="n_s">Adicionar</button></div>';
+  h+='<div class="chips" style="margin-bottom:12px">'+[["pend","Pendentes"],["feitas","Feitas"],["todas","Todas"]].map(function(f){return '<button class="chip'+(nf===f[0]?" on":"")+'" data-nf="'+f[0]+'">'+f[1]+'</button>'}).join("")+'</div>';
+  var td=today(),tm=addDays(1);
+  var l=notas.filter(function(n){return nf==="todas"||(nf==="feitas"?n.feito:!n.feito)});
+  var dated=l.filter(function(n){return n.data}).sort(function(a,b){return a.data.localeCompare(b.data)||(a.criado||0)-(b.criado||0)});
+  var und=l.filter(function(n){return !n.data}).sort(function(a,b){return (b.criado||0)-(a.criado||0)});
+  function card(n){
+    var au=P(n.autor),badge="";
+    if(n.data&&!n.feito){if(n.data<td)badge=' <span class="badge" style="background:color-mix(in srgb,var(--bad) 16%,var(--card));color:var(--bad)">⚠️ atrasada</span>';else if(n.data===td)badge=' <span class="badge">hoje</span>';else if(n.data===tm)badge=' <span class="badge">amanhã</span>'}
+    return '<div class="card'+(n.feito?" done":"")+'"><div class="top"><div class="l" style="align-items:flex-start"><button class="ck" data-nk="'+esc(n.id)+'" aria-label="Marcar como feita">'+(n.feito?"✅":"⬜")+'</button><div style="min-width:0"><div class="nt">'+esc(n.texto)+'</div><div class="mut">'+(au?esc(au.nome):"")+(n.data?(au?" · ":"")+'📅 '+esc(dlabel(n.data)):"")+badge+'</div></div></div><button class="sm" data-ndl="'+esc(n.id)+'">Apagar</button></div></div>';
+  }
+  if(!l.length)h+='<div class="card empty">Nenhuma anotação aqui.</div>';
+  if(dated.length)h+='<div class="sec"><b>📅 Com data</b></div>'+dated.map(card).join("");
+  if(und.length)h+='<div class="sec"><b>📝 Sem data</b></div>'+und.map(card).join("");
+  return h+(msg?'<div class="warn">'+esc(msg)+'</div>':'');
+}
 function render(){
   $("warn").innerHTML=local?'<div class="warn">Sem conexão com o Firebase (ou o firebase-config.js ainda não foi preenchido). Confira o passo a passo.</div>':"";
   $("mlb").textContent=all?"Todos os meses":mlabel(mon);
+  var sm=(tab==="lista"||tab==="div");document.querySelector(".mon").style.display=sm?"":"none";$("allb").style.display=sm?"":"none";
   var ab=$("allb");ab.textContent=all?"Todos ✓":"Ver todos";ab.className="all"+(all?" on":"");
-  var t=[["nova","➕","Nova"],["lista","📋","Compras"],["div","⚖️","Divisão"],["hist","🗑️","Histórico"],["cfg","⚙️","Config"]];
+  var t=[["nova","➕","Nova"],["lista","📋","Compras"],["div","⚖️","Divisão"],["agenda","📅","Agenda"],["hist","🗑️","Lixeira"],["cfg","⚙️","Config"]];
   $("nav").innerHTML=t.map(function(x){return '<button data-t="'+x[0]+'" class="'+(tab===x[0]?"on":"")+'"><span>'+x[1]+'</span>'+x[2]+'</button>'}).join("");
   Array.prototype.forEach.call($("nav").children,function(b){b.onclick=function(){tab=b.getAttribute("data-t");msg="";render();window.scrollTo(0,0)}});
   var v=$("view");
   if(!ready){v.innerHTML='<div class="card empty">Carregando…</div>';return}
   var list=items.filter(inPeriod);
-  v.innerHTML=tab==="nova"?viewNova():tab==="lista"?viewLista(list):tab==="div"?viewDiv(list):tab==="hist"?viewHist():viewCfg();
+  v.innerHTML=tab==="nova"?viewNova():tab==="lista"?viewLista(list):tab==="div"?viewDiv(list):tab==="hist"?viewHist():tab==="agenda"?viewAgenda():viewCfg();
   var each=function(sel,fn){Array.prototype.forEach.call(v.querySelectorAll(sel),fn)};
   each(".bar i",function(e){setTimeout(function(){e.style.width=e.getAttribute("data-bw")+"%"},30)});
   if(tab==="nova"){
@@ -285,6 +332,15 @@ function render(){
       var d=$("f_d").value||today(),data={tipo:"compra",pid:gfirst(who),valor:val,data:d,cat:cat,local:$("f_l").value.trim(),itens:$("f_i").value.trim(),div:snapDiv(),criado:Date.now()};
       msg="";mon=d.slice(0,7);all=false;tab="lista";save(data,"Salvo ✅");if(!db)return;render();
     };
+  }
+  if(tab==="agenda"){
+    each("[data-na]",function(b){b.onclick=function(){nautor=b.getAttribute("data-na");each("[data-na]",function(x){x.className=(x.getAttribute("data-na")===nautor)?"on":""})}});
+    each("[data-nd]",function(b){b.onclick=function(){ncd=b.getAttribute("data-nd")==="1";each("[data-nd]",function(x){x.className="chip"+((x.getAttribute("data-nd")==="1")===ncd?" on":"")});$("n_dw").style.display=ncd?"block":"none"}});
+    $("n_s").onclick=function(){var tx=$("n_t").value.trim();if(!tx){toast("Escreva a anotação");return}
+      saveNota({tipo:"nota",texto:tx,autor:nautor,data:ncd?($("n_d").value||today()):"",feito:false,criado:Date.now()});if(db)$("n_t").value=""};
+    each("[data-nf]",function(b){b.onclick=function(){nf=b.getAttribute("data-nf");render()}});
+    each("[data-nk]",function(b){b.onclick=function(){toggleNota(b.getAttribute("data-nk"))}});
+    each("[data-ndl]",function(b){b.onclick=function(){removeNota(b.getAttribute("data-ndl"))}});
   }
   var qi=$("q");if(qi)qi.oninput=function(){q=this.value;var p=this.selectionStart;render();var n=$("q");n.focus();n.setSelectionRange(p,p)};
   each("[data-fc]",function(b){b.onclick=function(){fc=b.getAttribute("data-fc");render()}});
@@ -319,6 +375,7 @@ Promise.resolve(fbDb()).then(function(d){
   if(!d){clearTimeout(t);local=true;ready=true;render();return}
   db=d;
   db.doc("config/main").onSnapshot(function(s){if(s.exists){cfg=loadCfg(s.data());if(ready&&typing())return;render()}},function(){});
+  db.collection("notas").onSnapshot(function(s){notas=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(ready&&!typing())render()},function(){});
   db.collection("historico").onSnapshot(function(s){hist=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(ready&&!typing())render()},function(){});
   db.collection("lancamentos").onSnapshot(function(s){
     items=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});
