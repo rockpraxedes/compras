@@ -90,6 +90,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--ac2);border-colo
 <div class="tabs" id="nav"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script>
 (function(){
@@ -98,7 +99,7 @@ var LEG={p0:1/3,p1:1/3,p2:1/3};
 var COLS=["#c9895a","#6f93c4","#a77aa8","#7fae8d","#c7b05a","#c26f6f","#6fb0b8","#b08a6a"];
 var CATS=[["alim","🛒","Alimentação","#c9895a"],["aluguel","🏠","Aluguel","#6f93c4"],["contas","💡","Contas","#c7b05a"],["transp","🚌","Transporte","#6fb0b8"],["saude","💊","Saúde","#c26f6f"],["lazer","🎉","Lazer","#a77aa8"],["assin","📺","Assinaturas","#7fae8d"],["casa","🧰","Casa","#b08a6a"],["outros","📦","Outros","#9a9a8a"]];
 var STORES=["Lidl","Aldi","Tesco","Dunnes","SuperValu"];
-var cfg=JSON.parse(JSON.stringify(DEF)),items=[],hist=[],notas=[],nautor="",nf="pend",ncd=false,tab="nova",db=null,ready=false,local=false,msg="",mon=null,all=false,who="",cat="alim",fc="",q="",toastT;
+var cfg=JSON.parse(JSON.stringify(DEF)),items=[],hist=[],notas=[],nautor="",nf="pend",ncd=false,user=null,me="",meLoaded=false,needAuth=false,denied=false,authMsg="",tab="nova",db=null,ready=false,local=false,msg="",mon=null,all=false,who="",cat="alim",fc="",q="",toastT;
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fmt(c){return cfg.cur+" "+(c/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -146,13 +147,13 @@ function save(data,ok){
 }
 function remove(id){
   var x=items.filter(function(i){return i.id===id})[0];if(!x||!confirm("Apagar? Fica guardado na Lixeira."))return;
-  var rec=Object.assign({},x);delete rec.id;rec.apagadoEm=Date.now();
+  var rec=Object.assign({},x);delete rec.id;rec.apagadoEm=Date.now();rec.apagadoPor=me||"";
   if(db){db.collection("historico").add(rec).then(function(){return db.collection("lancamentos").doc(id).delete()}).then(function(){toast("Apagado (guardado na Lixeira)")}).catch(function(){msg="Sem permissão para apagar.";render()})}
   else{items=items.filter(function(i){return i.id!==id});rec.id="h"+Date.now();hist.unshift(rec);render()}
 }
 function restore(id){
   var x=hist.filter(function(i){return i.id===id})[0];if(!x)return;
-  var rec=Object.assign({},x);delete rec.id;delete rec.apagadoEm;
+  var rec=Object.assign({},x);delete rec.id;delete rec.apagadoEm;delete rec.apagadoPor;
   if(db){db.collection(x.tipo==="nota"?"notas":"lancamentos").add(rec).then(function(){return db.collection("historico").doc(id).delete()}).then(function(){toast("Restaurado ♻️")}).catch(function(){msg="Sem permissão para restaurar.";render()})}
   else{hist=hist.filter(function(i){return i.id!==id});rec.id="l"+Date.now();(x.tipo==="nota"?notas:items).unshift(rec);toast("Restaurado ♻️");render()}
 }
@@ -205,7 +206,7 @@ function viewLista(list){
     var st='style="animation-delay:'+Math.min(k,8)*.04+'s"';
     if(!isC(x))return '<div class="card" '+st+'><div class="top"><div class="l">'+av(norm(x.de))+'<div><b>💸 Acerto</b> <span class="badge">✅ Pago</span><div class="mut">'+esc(gname(gkey(norm(x.de))))+' → '+esc(gname(gkey(norm(x.para))))+' · '+br(x.data)+'</div></div></div><div class="amt">'+fmt(x.valor)+'</div></div><div style="margin-top:8px"><button class="sm" data-del="'+esc(x.id)+'">Apagar</button></div></div>';
     var c=catOf(x.cat),pid=payer(x);
-    return '<div class="card" '+st+'><div class="top"><div class="l">'+av(pid)+'<div><div class="hd">'+esc(x.local||"Compra")+'</div><div class="mut">'+br(x.data)+' · pago por '+esc(gname(gkey(pid)))+'</div></div></div><div class="amt">'+fmt(x.valor)+'</div></div>'+
+    return '<div class="card" '+st+'><div class="top"><div class="l">'+av(pid)+'<div><div class="hd">'+esc(x.local||"Compra")+'</div><div class="mut">'+br(x.data)+' · pago por '+esc(gname(gkey(pid)))+(x.lanc&&P(x.lanc)?' · lançado por '+esc(P(x.lanc).nome):'')+'</div></div></div><div class="amt">'+fmt(x.valor)+'</div></div>'+
     '<div style="margin-top:8px"><span class="badge" style="color:'+c[3]+'">'+c[1]+' '+c[2]+'</span>'+(x.itens?' '+esc(x.itens):'')+'</div>'+
     '<div class="owe">'+oweTxt(pid,x.valor,x.div||LEG)+'</div>'+
     '<div style="margin-top:8px"><button class="sm" data-del="'+esc(x.id)+'">Apagar</button></div></div>';
@@ -240,11 +241,11 @@ function viewHist(){
   var h='<div class="mut" style="margin:0 4px 10px">Tudo que for apagado fica guardado aqui. Dá para restaurar.</div>';
   if(!l.length)return h+'<div class="card empty">Nada foi apagado ainda.</div>';
   return h+l.map(function(x){
-    if(x.tipo==="nota"){var au=P(x.autor);return '<div class="card"><div class="top"><div style="min-width:0"><div class="hd nt">📝 '+esc(x.texto)+'</div><div class="mut">Anotação'+(au?" · "+esc(au.nome):"")+(x.data?" · "+br(x.data):"")+'</div></div></div><div class="top" style="margin-top:10px"><span class="mut">🗑️ apagado em '+esc(dt(x.apagadoEm||0))+'</span><button class="sm go" data-rs="'+esc(x.id)+'">Restaurar</button></div></div>'}
+    if(x.tipo==="nota"){var au=P(x.autor);return '<div class="card"><div class="top"><div style="min-width:0"><div class="hd nt">📝 '+esc(x.texto)+'</div><div class="mut">Anotação'+(au?" · "+esc(au.nome):"")+(x.data?" · "+br(x.data):"")+'</div></div></div><div class="top" style="margin-top:10px"><span class="mut">🗑️ apagado em '+esc(dt(x.apagadoEm||0))+(x.apagadoPor&&P(x.apagadoPor)?' por '+esc(P(x.apagadoPor).nome):'')+'</span><button class="sm go" data-rs="'+esc(x.id)+'">Restaurar</button></div></div>'}
     var t=isC(x)?esc(x.local||"Compra")+' · '+esc(gname(gkey(payer(x)))):'💸 Acerto '+esc(gname(gkey(norm(x.de))))+' → '+esc(gname(gkey(norm(x.para))));
     var c=isC(x)?catOf(x.cat):null;
     return '<div class="card"><div class="top"><div><div class="hd">'+t+'</div><div class="mut">'+br(x.data)+(c?' · '+c[1]+' '+c[2]:'')+'</div></div><div class="amt">'+fmt(x.valor)+'</div></div>'+(x.itens?'<div style="margin-top:6px">'+esc(x.itens)+'</div>':'')+
-    '<div class="top" style="margin-top:10px"><span class="mut">🗑️ apagado em '+esc(dt(x.apagadoEm||0))+'</span><button class="sm go" data-rs="'+esc(x.id)+'">Restaurar</button></div></div>';
+    '<div class="top" style="margin-top:10px"><span class="mut">🗑️ apagado em '+esc(dt(x.apagadoEm||0))+(x.apagadoPor&&P(x.apagadoPor)?' por '+esc(P(x.apagadoPor).nome):'')+'</span><button class="sm go" data-rs="'+esc(x.id)+'">Restaurar</button></div></div>';
   }).join("");
 }
 function viewCfg(){
@@ -256,6 +257,7 @@ function viewCfg(){
   groups(true).forEach(function(k){var s=gmem(k).filter(function(p){return p.ativo!==false}).reduce(function(t,p){return t+(+p.pct||0)},0);h+='<div class="top mut" style="margin-top:8px"><span>'+esc(gname(k))+'</span><b>'+pctf(sum>0?s/sum*100:0)+'%</b></div>'});
   h+='<div class="row" style="margin-top:14px"><button class="sm" id="p_add">➕ Adicionar pessoa</button><button class="sm" id="p_eq">⚖️ Dividir igualmente</button></div></div>';
   if(arq.length){h+='<div class="card"><b>🗄️ Pessoas arquivadas</b><div class="mut" style="margin-top:4px">Saíram do app, mas o histórico delas continua.</div>';arq.forEach(function(p){h+='<div class="top" style="margin-top:10px"><div class="l">'+av(p.id)+'<span>'+esc(p.nome)+'</span></div><button class="sm go" data-pre="'+esc(p.id)+'">Reativar</button></div>'});h+='</div>'}
+  if(db&&user){h+='<div class="card"><b>🔐 Conta</b><div class="mut" style="margin-top:6px">'+esc(user.email||"")+'</div><label>Você é</label><select id="me_sel">'+act.map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id===me?" selected":"")+'>'+esc(p.nome)+'</option>'}).join("")+'</select><button class="sm" id="g_out2" style="margin-top:12px">Sair</button></div>'}
   h+='<div class="card"><b>💶 Moeda</b><select id="c_cur" style="margin-top:8px">'+["€","R$","US$"].map(function(m){return '<option'+(m===cfg.cur?" selected":"")+'>'+m+'</option>'}).join("")+'</select></div>';
   return h+(msg?'<div class="warn">'+esc(msg)+'</div>':'');
 }
@@ -279,15 +281,16 @@ function toggleNota(id){
 }
 function removeNota(id){
   var n=notas.filter(function(i){return i.id===id})[0];if(!n||!confirm("Apagar esta anotação? Fica guardada na Lixeira."))return;
-  var rec=Object.assign({},n);delete rec.id;rec.apagadoEm=Date.now();
+  var rec=Object.assign({},n);delete rec.id;rec.apagadoEm=Date.now();rec.apagadoPor=me||"";
   if(db){db.collection("historico").add(rec).then(function(){return db.collection("notas").doc(id).delete()}).then(function(){toast("Apagada (guardada na Lixeira)")}).catch(function(){msg="Sem permissão para apagar.";render()})}
   else{notas=notas.filter(function(i){return i.id!==id});rec.id="h"+Date.now();hist.unshift(rec);render()}
 }
 function viewAgenda(){
   var act=cfg.pessoas.filter(function(p){return p.ativo!==false});
   if(!P(nautor)||P(nautor).ativo===false)nautor=act[0]?act[0].id:"";
+  if(db&&user&&P(me))nautor=me;
   var ab=act.map(function(p){return '<button data-na="'+esc(p.id)+'" class="'+(nautor===p.id?"on":"")+'">'+av(p.id)+'<small>'+esc(p.nome)+'</small></button>'}).join("");
-  var h='<div class="card"><label style="margin-top:0">Quem está anotando</label><div class="who">'+ab+'</div>'+
+  var h=(db&&user&&P(me)?'<div class="card"><div class="mut">Anotando como <b>'+esc(P(me).nome)+'</b></div>':'<div class="card"><label style="margin-top:0">Quem está anotando</label><div class="who">'+ab+'</div>')+
    '<label>Anotação</label><textarea id="n_t" rows="3" placeholder="Ex.: pagar o aluguel, comprar detergente…"></textarea>'+
    '<div class="chips" style="margin-top:10px"><button class="chip'+(!ncd?" on":"")+'" data-nd="0">📝 Sem data</button><button class="chip'+(ncd?" on":"")+'" data-nd="1">📅 Com data</button></div>'+
    '<div id="n_dw" style="display:'+(ncd?"block":"none")+'"><label>Data</label><input id="n_d" type="date" value="'+today()+'"></div>'+
@@ -307,6 +310,24 @@ function viewAgenda(){
   if(und.length)h+='<div class="sec"><b>📝 Sem data</b></div>'+und.map(card).join("");
   return h+(msg?'<div class="warn">'+esc(msg)+'</div>':'');
 }
+function authErr(e){var c=e&&e.code||"";
+  if(c==="auth/unauthorized-domain")return "Domínio não autorizado. No Firebase: Authentication → Settings → Authorized domains → adicione rockpraxedes.github.io.";
+  if(c==="auth/operation-not-allowed")return "O login Google não está ativado. No Firebase: Authentication → Sign-in method → Google → Ativar.";
+  if(c==="auth/popup-blocked")return "O navegador bloqueou a janela de login. Permita pop-ups para este site e tente de novo.";
+  if(c==="auth/popup-closed-by-user"||c==="auth/cancelled-popup-request")return "Login cancelado.";
+  return "Não foi possível entrar ("+(c||(e&&e.message)||"erro")+").";
+}
+function viewLogin(){return '<div class="card" style="text-align:center;padding:26px 18px"><div style="font-size:42px">🔐</div><div class="hd" style="font-size:18px;margin:6px 0">Entrar</div><div class="mut">Use a sua conta Google para acessar as compras e as anotações.</div><button class="btn" id="g_in">Entrar com Google</button>'+(authMsg?'<div class="warn" style="margin:14px 0 0;text-align:left">'+esc(authMsg)+'</div>':'')+'</div>'}
+function viewDenied(){return '<div class="card" style="text-align:center;padding:26px 18px"><div style="font-size:42px">⛔</div><div class="hd" style="font-size:18px;margin:6px 0">Sem permissão</div><div class="mut">A conta <b>'+esc(user.email||"")+'</b> não tem acesso. Entre com outra conta ou peça para incluírem este e-mail nas regras do Firebase.</div><button class="btn" id="g_out2">Sair</button></div>'}
+function viewWho(){var act=cfg.pessoas.filter(function(p){return p.ativo!==false});
+  return '<div class="card"><div class="hd" style="font-size:18px">Quem é você?</div><div class="mut" style="margin:4px 0 12px">Conectado como '+esc(user.email||"")+'. Escolha o seu nome para vincular a conta.</div><div class="who">'+act.map(function(p){return '<button data-iam="'+esc(p.id)+'">'+av(p.id)+'<small>'+esc(p.nome)+'</small></button>'}).join("")+'</div><button class="sm" id="g_out2" style="margin-top:14px">Sair</button></div>'}
+function setMe(pid){db.users.doc(user.uid).set({pid:pid,email:user.email||"",nome:user.displayName||"",atualizado:Date.now()}).catch(function(){authMsg="Não foi possível vincular.";render()})}
+function bindAuth(v){
+  var g=$("g_in");if(g)g.onclick=function(){authMsg="";var pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({prompt:"select_account"});db.auth.signInWithPopup(pr).catch(function(e){authMsg=authErr(e);render()})};
+  var o=$("g_out2");if(o)o.onclick=function(){db.auth.signOut().then(function(){location.reload()})};
+  var ms=$("me_sel");if(ms)ms.onchange=function(){setMe(ms.value)};
+  Array.prototype.forEach.call(v.querySelectorAll("[data-iam]"),function(b){b.onclick=function(){setMe(b.getAttribute("data-iam"))}});
+}
 function render(){
   $("warn").innerHTML=local?'<div class="warn">Sem conexão com o Firebase (ou o firebase-config.js ainda não foi preenchido). Confira o passo a passo.</div>':"";
   $("mlb").textContent=all?"Todos os meses":mlabel(mon);
@@ -316,7 +337,12 @@ function render(){
   $("nav").innerHTML=t.map(function(x){return '<button data-t="'+x[0]+'" class="'+(tab===x[0]?"on":"")+'"><span>'+x[1]+'</span>'+x[2]+'</button>'}).join("");
   Array.prototype.forEach.call($("nav").children,function(b){b.onclick=function(){tab=b.getAttribute("data-t");msg="";render();window.scrollTo(0,0)}});
   var v=$("view");
+  var gate=db&&(needAuth||(user&&(denied||(ready&&meLoaded&&!P(me)))));
+  $("nav").style.display=gate?"none":"";
+  if(db&&needAuth){v.innerHTML=viewLogin();bindAuth(v);return}
   if(!ready){v.innerHTML='<div class="card empty">Carregando…</div>';return}
+  if(db&&user&&denied){v.innerHTML=viewDenied();bindAuth(v);return}
+  if(db&&user&&meLoaded&&!P(me)){v.innerHTML=viewWho();bindAuth(v);return}
   var list=items.filter(inPeriod);
   v.innerHTML=tab==="nova"?viewNova():tab==="lista"?viewLista(list):tab==="div"?viewDiv(list):tab==="hist"?viewHist():tab==="agenda"?viewAgenda():viewCfg();
   var each=function(sel,fn){Array.prototype.forEach.call(v.querySelectorAll(sel),fn)};
@@ -329,7 +355,7 @@ function render(){
     $("f_v").oninput=upd;
     $("f_s").onclick=function(){
       var val=toCents($("f_v").value);if(val<=0){msg="Informe um valor válido.";render();return}
-      var d=$("f_d").value||today(),data={tipo:"compra",pid:gfirst(who),valor:val,data:d,cat:cat,local:$("f_l").value.trim(),itens:$("f_i").value.trim(),div:snapDiv(),criado:Date.now()};
+      var d=$("f_d").value||today(),data={tipo:"compra",pid:gfirst(who),valor:val,data:d,cat:cat,local:$("f_l").value.trim(),itens:$("f_i").value.trim(),div:snapDiv(),lanc:me||"",criado:Date.now()};
       msg="";mon=d.slice(0,7);all=false;tab="lista";save(data,"Salvo ✅");if(!db)return;render();
     };
   }
@@ -346,7 +372,7 @@ function render(){
   each("[data-fc]",function(b){b.onclick=function(){fc=b.getAttribute("data-fc");render()}});
   each("[data-del]",function(b){b.onclick=function(){remove(b.getAttribute("data-del"))}});
   each("[data-rs]",function(b){b.onclick=function(){restore(b.getAttribute("data-rs"))}});
-  each("[data-ac]",function(b){b.onclick=function(){var p=b.getAttribute("data-ac").split(",");save({tipo:"acerto",de:p[0],para:p[1],valor:+p[2],data:today(),mes:all?"todos":mon,criado:Date.now()},"Marcado como pago ✅")}});
+  each("[data-ac]",function(b){b.onclick=function(){var p=b.getAttribute("data-ac").split(",");save({tipo:"acerto",de:p[0],para:p[1],valor:+p[2],data:today(),mes:all?"todos":mon,lanc:me||"",criado:Date.now()},"Marcado como pago ✅")}});
   each("[data-pn]",function(i){i.onchange=function(){var p=P(i.getAttribute("data-pn"));if(p){p.nome=i.value.trim()||p.nome;saveCfg();render()}}});
   each("[data-pp]",function(i){i.onchange=function(){var p=P(i.getAttribute("data-pp"));if(p){p.pct=Math.max(0,parseFloat(String(i.value).replace(",","."))||0);saveCfg();render()}}});
   each("[data-pg]",function(i){i.onchange=function(){var p=P(i.getAttribute("data-pg"));if(p){p.grupo=i.value.trim();saveCfg();render()}}});
@@ -355,6 +381,7 @@ function render(){
   var pa=$("p_add");if(pa)pa.onclick=function(){cfg.pessoas.push({id:"p"+Date.now().toString(36),nome:"Nova pessoa",pct:0,grupo:"",ativo:true});saveCfg();render()};
   var pe=$("p_eq");if(pe)pe.onclick=function(){var a=cfg.pessoas.filter(function(p){return p.ativo!==false}),e=Math.floor(10000/a.length)/100,s=0;a.forEach(function(p,i){if(i<a.length-1){p.pct=e;s+=e}else p.pct=Math.round((100-s)*100)/100});saveCfg();render()};
   var cs=$("c_cur");if(cs)cs.onchange=function(){cfg.cur=cs.value;saveCfg();render()};
+  bindAuth(v);
 }
 $("pv").onclick=function(){shift(-1)};$("nx").onclick=function(){shift(1)};
 $("allb").onclick=function(){all=!all;render()};
@@ -368,22 +395,35 @@ function fbDb(){
     var f=firebase.firestore();
     try{f.enablePersistence({synchronizeTabs:true}).catch(function(){})}catch(e){}
     var root=f.collection("grupos").doc(GRUPO);
-    return{collection:function(n){return root.collection(n)},doc:function(){return root.collection("config").doc("main")}};
+    return{auth:firebase.auth(),users:root.collection("usuarios"),collection:function(n){return root.collection(n)},doc:function(){return root.collection("config").doc("main")}};
   }catch(e){return null}
 }
-Promise.resolve(fbDb()).then(function(d){
-  if(!d){clearTimeout(t);local=true;ready=true;render();return}
-  db=d;
+var started=false;
+function startData(){
+  if(started)return;started=true;
   db.doc("config/main").onSnapshot(function(s){if(s.exists){cfg=loadCfg(s.data());if(ready&&typing())return;render()}},function(){});
   db.collection("notas").onSnapshot(function(s){notas=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(ready&&!typing())render()},function(){});
   db.collection("historico").onSnapshot(function(s){hist=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});if(ready&&!typing())render()},function(){});
   db.collection("lancamentos").onSnapshot(function(s){
     items=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});
-    clearTimeout(t);local=false;
+    clearTimeout(t);local=false;denied=false;
     if(ready&&typing()&&tab==="nova")return;
     ready=true;render();
-  },function(){clearTimeout(t);local=true;ready=true;render()});
-}).catch(function(){clearTimeout(t);local=true;ready=true;render()});
+  },function(e){clearTimeout(t);if(e&&e.code==="permission-denied")denied=true;else local=true;ready=true;render()});
+}
+var fb=fbDb();
+if(!fb){clearTimeout(t);local=true;ready=true;render()}
+else{
+  db=fb;
+  db.auth.onAuthStateChanged(function(u){
+    clearTimeout(t);user=u;
+    if(!u){needAuth=true;ready=true;render();return}
+    needAuth=false;denied=false;if(!started)ready=false;
+    t=setTimeout(function(){if(!ready){local=true;ready=true;render()}},10000);
+    db.users.doc(u.uid).onSnapshot(function(s){var first=!me;meLoaded=true;me=s.exists?(s.data().pid||""):"";if(me&&first){who=gkey(me);nautor=me}if(ready&&typing())return;render()},function(){meLoaded=true;render()});
+    startData();render();
+  });
+}
 })();
 if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
 (function(){
