@@ -71,3 +71,24 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--ac);border-color
 .th{padding:10px 8px;border:2px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:12px;font:inherit;font-size:14px;cursor:pointer;text-align:center;line-height:1.9}
 .th.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--card));font-weight:700}
 .sw{display:inline-block;width:16px;height:16px;border-radius:50%;margin:0 2px;vertical-align:middle;border:1px solid var(--bd)}
+:root .tabs button{position:relative}
+.tabs button.fab{flex:0 0 66px;margin-top:-24px;background:transparent!important;color:var(--mut)}
+.tabs button.fab span{width:54px;height:54px;border-radius:50%;background:var(--btn);color:var(--acx);display:flex;align-items:center;justify-content:center;font-size:30px;box-shadow:0 6px 18px rgba(0,0,0,.25);line-height:1}
+.tabs button.fab.on{color:var(--ac)}
+.tabs button.fab.on span{outline:3px solid color-mix(in srgb,var(--ac) 35%,transparent)}
+.bdg{position:absolute;top:0;right:14%;background:var(--bad);color:#fff;border-radius:10px;min-width:17px;padding:0 5px;font-size:11px;font-style:normal;line-height:17px}
+.hello{font-size:22px;font-weight:800;margin:4px 4px 12px}
+.hero{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:var(--sh);animation:up .3s both}
+.hero .big2{font-size:22px;font-weight:800;margin:4px 0}
+.hero.ok{border-color:color-mix(in srgb,var(--ok) 45%,var(--bd))}
+.mi{display:flex;align-items:center;gap:12px;width:100%;padding:14px 10px;border:0;background:transparent;color:var(--tx);font:inherit;text-align:left;cursor:pointer;border-radius:12px}
+.mi+.mi{border-top:1px solid var(--bd);border-radius:0}
+button.card.mi{border:1px solid var(--bd)}
+.mi-i{font-size:22px}.mi-t{flex:1}.mi-t small{display:block;color:var(--mut);font-size:13px}
+.bdg2{background:var(--ac);color:var(--acx);border-radius:12px;padding:1px 9px;font-size:12px;font-style:normal;font-weight:700}
+.dh{margin:14px 4px 6px;font-size:13px;font-weight:700;color:var(--mut);text-transform:capitalize}
+.sk{height:84px;border-radius:16px;margin-bottom:12px;background:linear-gradient(90deg,var(--card),var(--bd),var(--card));background-size:200% 100%;animation:sh 1.2s infinite}
+.sk.s{height:56px}
+@keyframes sh{to{background-position:-200% 0}}
+.toast{display:flex;align-items:center;gap:12px}
+.toast button{border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:14px;padding:5px 12px;font:inherit;font-weight:700;cursor:pointer}
