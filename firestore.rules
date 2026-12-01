@@ -1,8 +1,50 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /grupos/{grupo}/{document=**} {
-      allow read, write: if true;
+
+    function verificado() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // ADMINISTRADOR: troque pelo(s) seu(s) e-mail(s) Google.
+    function adm() {
+      return verificado() && request.auth.token.email in ['SEU_EMAIL@gmail.com'];
+    }
+
+    // Membros: e-mails liberados pelo painel /admin (lista salva em grupos/{g}/admin/acesso).
+    function membro(g) {
+      return verificado()
+        && exists(/databases/$(database)/documents/grupos/$(g)/admin/acesso)
+        && request.auth.token.email in get(/databases/$(database)/documents/grupos/$(g)/admin/acesso).data.emails;
+    }
+
+    function ok(g) { return adm() || membro(g); }
+
+    match /grupos/{g}/lancamentos/{id} { allow read, write: if ok(g); }
+    match /grupos/{g}/historico/{id}   { allow read, write: if ok(g); }
+    match /grupos/{g}/notas/{id}       { allow read, write: if ok(g); }
+    match /grupos/{g}/config/{id}      { allow read, write: if ok(g); }
+
+    match /grupos/{g}/usuarios/{uid} {
+      allow read: if ok(g);
+      allow write: if adm() || (ok(g) && request.auth.uid == uid);
+    }
+
+    // Log: membros só criam; só o admin lê.
+    match /grupos/{g}/logs/{id} {
+      allow create: if ok(g);
+      allow read, update, delete: if adm();
+    }
+
+    // Pedidos de acesso: qualquer pessoa logada cria o próprio pedido; só o admin lê.
+    match /grupos/{g}/solicitacoes/{uid} {
+      allow create, update: if verificado() && request.auth.uid == uid;
+      allow read, delete: if adm();
+    }
+
+    match /grupos/{g}/admin/{id} {
+      allow read: if ok(g);
+      allow write: if adm();
     }
   }
 }
