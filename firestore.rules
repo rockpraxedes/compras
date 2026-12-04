@@ -24,6 +24,7 @@ service cloud.firestore {
     match /grupos/{g}/historico/{id}   { allow read, write: if ok(g); }
     match /grupos/{g}/notas/{id}       { allow read, write: if ok(g); }
     match /grupos/{g}/config/{id}      { allow read, write: if ok(g); }
+    match /grupos/{g}/fixas/{id}       { allow read, write: if ok(g); }
 
     match /grupos/{g}/usuarios/{uid} {
       allow read: if ok(g);
@@ -40,6 +41,28 @@ service cloud.firestore {
     match /grupos/{g}/solicitacoes/{uid} {
       allow create, update: if verificado() && request.auth.uid == uid;
       allow read, delete: if adm();
+    }
+
+    // Arquivos: "casa" = todos os membros veem; "priv" = só quem está na lista "ver" (dono + compartilhados).
+    function arqMeta(g, fid) {
+      return get(/databases/$(database)/documents/grupos/$(g)/arquivos/$(fid)).data;
+    }
+    function arqVe(d) {
+      return d.escopo == 'casa' || request.auth.token.email in d.ver;
+    }
+
+    match /grupos/{g}/arquivos/{fid} {
+      allow read: if ok(g) && arqVe(resource.data);
+      allow create: if ok(g) && request.resource.data.dono == request.auth.token.email
+                    && request.auth.token.email in request.resource.data.ver;
+      allow update: if ok(g) && resource.data.dono == request.auth.token.email
+                    && request.resource.data.dono == request.auth.token.email;
+      allow delete: if ok(g) && (resource.data.dono == request.auth.token.email || adm());
+    }
+    match /grupos/{g}/arquivos/{fid}/partes/{pid} {
+      allow read: if ok(g) && arqVe(arqMeta(g, fid));
+      allow create, update: if ok(g) && arqMeta(g, fid).dono == request.auth.token.email;
+      allow delete: if ok(g) && (arqMeta(g, fid).dono == request.auth.token.email || adm());
     }
 
     match /grupos/{g}/admin/{id} {

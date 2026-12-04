@@ -26,7 +26,7 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){retur
 function dt(ms){return ms?new Date(ms).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—"}
 var tab="resumo",user=null,needAuth=false,notAdmin=false,msg="",authMsg="",q="",fa="",cur="€",toastT;
 var A={emails:[],vinculos:[]},cfgP=[],usuarios=[],solic=[],lanc=[],hist=[],notas=[],logs=[],logsOk=false,started=false,auth=null,root=null;
-var LAB={compra_nova:"🧾 Nova compra",compra_editada:"✏️ Compra editada",apagou_compra:"🗑️ Apagou compra",desfez_acerto:"↩️ Desfez acerto",acerto_pago:"💸 Acerto pago",restaurou:"♻️ Restaurou",nota_nova:"📝 Nova anotação",nota_feita:"✅ Anotação feita",nota_reaberta:"⬜ Anotação reaberta",apagou_nota:"🗑️ Apagou anotação",config:"⚙️ Configuração",vinculo:"🔗 Vínculo",login:"🔐 Login",admin_acesso:"🛠️ Admin: acesso",admin_lixeira:"🛠️ Admin: esvaziou lixeira",admin_import:"🛠️ Admin: importou backup",aviso_fixado:"📌 Fixou aviso",aviso_desafixado:"📍 Desafixou aviso",desfez_lancamento:"↩️ Desfez lançamento recém-criado"};
+var LAB={compra_nova:"🧾 Nova compra",compra_editada:"✏️ Compra editada",apagou_compra:"🗑️ Apagou compra",desfez_acerto:"↩️ Desfez acerto",acerto_pago:"💸 Acerto pago",restaurou:"♻️ Restaurou",nota_nova:"📝 Nova anotação",nota_feita:"✅ Anotação feita",nota_reaberta:"⬜ Anotação reaberta",apagou_nota:"🗑️ Apagou anotação",config:"⚙️ Configuração",vinculo:"🔗 Vínculo",login:"🔐 Login",admin_acesso:"🛠️ Admin: acesso",admin_lixeira:"🛠️ Admin: esvaziou lixeira",admin_import:"🛠️ Admin: importou backup",fixa_criada:"🔁 Conta fixa criada",fixa_removida:"🗑️ Conta fixa removida",arquivo_enviado:"📁 Arquivo enviado",arquivo_compartilhado:"🤝 Arquivo compartilhado",arquivo_apagado:"🗑️ Arquivo apagado",aviso_fixado:"📌 Fixou aviso",aviso_desafixado:"📍 Desafixou aviso",desfez_lancamento:"↩️ Desfez lançamento recém-criado"};
 function pessoas(){return cfgP.length?cfgP:[{id:"p0",nome:"Glauber"},{id:"p1",nome:"Sergio"},{id:"p2",nome:"Carla"}]}
 function pn(id){var p=pessoas().filter(function(x){return x.id===id})[0];return p?p.nome:(id||"—")}
 function popts(sel){return pessoas().map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id===sel?" selected":"")+'>'+esc(p.nome)+'</option>'}).join("")}
@@ -62,10 +62,10 @@ function loadLogs(){root.collection("logs").orderBy("quando","desc").limit(500).
 function saveAcesso(v,txt){return root.collection("admin").doc("acesso").set({emails:v.map(function(x){return x.email}),vinculos:v,atualizado:Date.now(),por:user.email||""}).then(function(){logAdm("admin_acesso",txt);toast("Salvo ✅")}).catch(function(e){msg="Erro: "+(e&&e.message);render()})}
 function addVinc(email,pid,txt){email=String(email||"").trim().toLowerCase();if(email.indexOf("@")<1){msg="Informe um e-mail válido.";render();return Promise.resolve()}
   var v=A.vinculos.filter(function(x){return x.email!==email});v.push({email:email,pid:pid});return saveAcesso(v,txt||("liberou "+email+" → "+pn(pid)))}
-function fetchAll(){var cols=["lancamentos","historico","notas","config","usuarios","logs"],out={};
+function fetchAll(){var cols=["lancamentos","historico","notas","config","usuarios","logs","fixas"],out={};
   return Promise.all(cols.map(function(c){return root.collection(c).get().then(function(s){out[c]=s.docs.map(mp)})})).then(function(){return root.collection("admin").doc("acesso").get()}).then(function(s){out.admin=s.exists?[Object.assign({id:"acesso"},s.data())]:[];return out})}
 function importar(file){var r=new FileReader();r.onload=function(){var j;try{j=JSON.parse(r.result)}catch(e){msg="Arquivo inválido.";render();return}
-  var cols=["lancamentos","historico","notas","config","usuarios","logs"],ops=[];
+  var cols=["lancamentos","historico","notas","config","usuarios","logs","fixas"],ops=[];
   cols.forEach(function(c){(j[c]||[]).forEach(function(d){var data=Object.assign({},d),id=data.id;delete data.id;ops.push([c,id,data])})});
   if(!ops.length){msg="Nada para importar.";render();return}
   if(!confirm("Importar "+ops.length+" registros? Registros com o mesmo ID serão sobrescritos."))return;
@@ -106,7 +106,7 @@ function viewLog(){
   return h+(msg?'<div class="warn">'+esc(msg)+'</div>':'');
 }
 function viewBackup(){
-  return '<div class="card"><b>💾 Exportar</b><div class="mut" style="margin:6px 0 10px">Baixe uma cópia de tudo (compras, lixeira, anotações, configuração, usuários e log).</div><button class="sm go" id="a_exp">⬇️ Backup completo (JSON)</button> <button class="sm" id="a_csv">⬇️ Compras (CSV)</button></div>'+
+  return '<div class="card"><b>💾 Exportar</b><div class="mut" style="margin:6px 0 10px">Baixe uma cópia de tudo (compras, lixeira, anotações, configuração, usuários e log). Os arquivos enviados não entram neste backup.</div><button class="sm go" id="a_exp">⬇️ Backup completo (JSON)</button> <button class="sm" id="a_csv">⬇️ Compras (CSV)</button></div>'+
   '<div class="card"><b>📥 Importar</b><div class="mut" style="margin:6px 0 10px">Restaura um backup JSON feito aqui. Registros com o mesmo ID são sobrescritos.</div><input type="file" id="a_imp" accept=".json,application/json"></div>'+(msg?'<div class="warn">'+esc(msg)+'</div>':'');
 }
 function bind(v){
